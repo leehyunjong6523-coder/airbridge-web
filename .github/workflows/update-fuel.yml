@@ -1,0 +1,56 @@
+name: 유류할증료 자동 갱신
+
+on:
+  schedule:
+    - cron: "30 15 * * 0"   # 월요일 00:30 (한국시간)
+    - cron: "0 0 * * 1"     # 월요일 09:00 (한국시간) - 앞 실행이 실패/지연됐을 때 재시도
+  workflow_dispatch:         # GitHub 화면에서 수동 실행 (Actions 탭 > Run workflow)
+    inputs:
+      target_date:
+        description: "기준 날짜 YYYY-MM-DD (비우면 오늘이 속한 주)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright 설치
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: 유류할증료 읽기
+        env:
+          TARGET_DATE: ${{ github.event.inputs.target_date }}
+        run: python scripts/update_fuel.py
+
+      - name: 변경 시에만 커밋
+        run: |
+          if git diff --quiet -- fuel.json; then
+            echo "변경 없음"
+          else
+            git config user.name "fuel-bot"
+            git config user.email "fuel-bot@users.noreply.github.com"
+            git add fuel.json
+            git commit -m "Update fuel.json (auto)"
+            git push
+          fi
+
+      - name: 디버그 파일 업로드 (읽은 화면 텍스트·스크린샷)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuel-debug
+          path: debug/
+          if-no-files-found: ignore
+          retention-days: 14
