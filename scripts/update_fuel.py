@@ -109,12 +109,38 @@ def page_text(page):
     return "\n".join(parts).replace("\xa0", " ")
 
 
+def diag_fetch(page, name):
+    """페이지 이동이 실패했을 때, 서버가 실제로 뭘 돌려주는지 로그에 남긴다."""
+    try:
+        r = page.context.request.get(URLS[name].split("#")[0], timeout=30000)
+        print(f"[진단:{name}] 직접요청 status={r.status} content-type={r.headers.get('content-type')} "
+              f"content-disposition={r.headers.get('content-disposition')} server={r.headers.get('server')}")
+        print(f"[진단:{name}] 본문 앞부분: {r.body()[:400]!r}")
+    except Exception as e:
+        print(f"[진단:{name}] 직접요청도 실패: {e}")
+
+
 def read_carrier(page, name, target, timeout=60):
     DEBUG.mkdir(exist_ok=True)
-    page.goto(URLS[name], wait_until="domcontentloaded", timeout=60000)
+    nav = {}
+
+    def on_resp(resp):
+        try:
+            if resp.request.is_navigation_request() and resp.frame == page.main_frame:
+                nav["status"] = resp.status
+                nav["ctype"] = resp.headers.get("content-type")
+        except Exception:
+            pass
+
+    page.on("response", on_resp)
     deadline = time.time() + timeout
     last_err, text = None, ""
     try:
+        try:
+            page.goto(URLS[name], wait_until="domcontentloaded", timeout=60000)
+        except Exception as e:
+            diag_fetch(page, name)
+            raise ValueError(f"접속 실패: {str(e).splitlines()[0]}")
         while time.time() < deadline:
             page.wait_for_timeout(2000)
             text = page_text(page)
@@ -125,6 +151,10 @@ def read_carrier(page, name, target, timeout=60):
         raise ValueError(str(last_err))
     finally:
         (DEBUG / f"{name}.txt").write_text(text, encoding="utf-8")
+        flat = re.sub(r"\s+", " ", text)
+        print(f"[진단:{name}] nav={nav} 글자수={len(flat)}")
+        print(f"[진단:{name}] 텍스트 앞부분: {flat[:500]}")
+        print(f"[진단:{name}] '%' 주변: {re.findall(r'.{0,25}%', flat)[:6]}")
         try:
             page.screenshot(path=str(DEBUG / f"{name}.png"), full_page=True)
         except Exception:
