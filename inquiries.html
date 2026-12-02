@@ -83,7 +83,7 @@
   <section class="section">
     <div class="container">
       <div class="admin-bar" id="admin-bar">
-        <button class="btn-al" onclick="openLogin()">🔐 관리자 로그인</button>
+        <button class="btn-al" onclick="openLogin()">🔐 직원 로그인</button>
       </div>
 
       <div id="list-view">
@@ -127,19 +127,6 @@
   </section>
 </div>
 
-<!-- 관리자 로그인 모달 -->
-<div class="modal-bg" id="m-login">
-  <div class="modal-box">
-    <div class="mt">🔐 관리자 로그인</div>
-    <div class="mf"><label class="ml">아이디</label><input class="mi" id="l-id" type="text" placeholder="admin"></div>
-    <div class="mf"><label class="ml">비밀번호</label><input class="mi" id="l-pw" type="password" onkeydown="if(event.key==='Enter')doLogin()"></div>
-    <div class="merr" id="l-err">아이디 또는 비밀번호가 틀렸습니다.</div>
-    <div class="modal-btns">
-      <button class="m-ca" onclick="closeM('m-login')">취소</button>
-      <button class="m-ok" onclick="doLogin()">로그인</button>
-    </div>
-  </div>
-</div>
 
 <!-- 비밀번호 확인 모달 (일반 사용자) -->
 <div class="modal-bg" id="m-pw">
@@ -158,18 +145,18 @@
 <script src="supabase-config.js"></script>
 <script src="common.js"></script>
 <script>
-const ADMIN_ID='admin', ADMIN_PW='a12345';
+let adminUser='';
 let isAdmin=false, inquiries=[], currentId=null, pendingId=null;
 
 async function init(){
-  if(sessionStorage.getItem('ab_admin')==='1'){ isAdmin=true; showAdminUI(); }
+  await checkPortal();
   await loadInquiries();
 }
 
 async function loadInquiries(){
   if(!DB.ready()){ document.getElementById('loading-box').textContent='Supabase 미연결 상태입니다.'; return; }
   try{
-    inquiries=await DB.get('inquiries','order=created_at.desc&select=id,name,type,answered,created_at');
+    inquiries = isAdmin ? await Portal.get('/api/web/inquiries') : await DB.rpc('list_inquiries');
     renderList();
   } catch(e){ document.getElementById('loading-box').textContent='불러오기 실패: '+e.message; }
 }
@@ -211,15 +198,15 @@ function clickItem(id, answered){
 async function checkPw(){
   const pw=document.getElementById('pw-input').value;
   if(!pw) return;
-  // DB에서 해당 문의의 password 조회 후 비교
+  // 서버에서 문의번호 + 비밀번호를 확인한 뒤에만 내용을 받아옴
   try{
-    const r=await DB.get('inquiries',`id=eq.${pendingId}&select=id,password`);
-    if(r[0] && r[0].password===pw){
-      closeM('m-pw'); showDetail(pendingId);
+    const r=await DB.rpc('get_inquiry',{p_id:pendingId,p_pw:pw});
+    if(r[0]){
+      closeM('m-pw'); showDetail(pendingId, r[0]);
     } else {
       document.getElementById('pw-err').style.display='block';
     }
-  } catch(e){ alert('오류: '+e.message); }
+  } catch(e){ alertErr(e); }
 }
 
 async function findMyInquiry(){
@@ -227,21 +214,23 @@ async function findMyInquiry(){
   const pw=document.getElementById('find-pw').value;
   if(!no||!pw){ alert('문의 번호와 비밀번호를 모두 입력해주세요.'); return; }
   try{
-    const r=await DB.get('inquiries',`id=eq.${no}&select=id,password`);
-    if(!r[0]){ alert('해당 번호의 문의를 찾을 수 없습니다.'); return; }
-    if(r[0].password===pw){ showDetail(no); }
-    else { alert('비밀번호가 올바르지 않습니다.'); }
-  } catch(e){ alert('오류: '+e.message); }
+    const r=await DB.rpc('get_inquiry',{p_id:no,p_pw:pw});
+    if(!r[0]){ alert('문의 번호 또는 비밀번호가 올바르지 않습니다.'); return; }
+    showDetail(no, r[0]);
+  } catch(e){ alertErr(e); }
+}
+function alertErr(e){
+  if(String(e.message).indexOf('too_many_attempts')>=0) alert('비밀번호를 여러 번 틀려 잠시 막혔습니다. 약 10분 뒤에 다시 시도해 주세요.');
+  else alert('오류: '+e.message);
 }
 
-async function showDetail(id){
+async function showDetail(id, row){
   currentId=id;
   try{
-    const r=await DB.get('inquiries',`id=eq.${id}&select=*`);
-    const n=r[0]; if(!n) return;
+    const n = row || Portal.row(await Portal.get('/api/web/inquiries/'+id)); if(!n) return;
     document.getElementById('d-title').textContent=`[${n.type||'문의'}] ${n.name}`;
     document.getElementById('d-meta').innerHTML=
-      `<span>📋 문의번호: #${n.id}</span><span>📅 ${fmtDate(n.created_at)}</span><span>📞 ${n.tel}</span>${n.email?`<span>✉️ ${n.email}</span>`:''}`;
+      `<span>📋 문의번호: #${n.id}</span><span>📅 ${fmtDate(n.created_at)}</span><span>📞 ${esc(n.tel)}</span>${n.email?`<span>✉️ ${esc(n.email)}</span>`:''}`;
     document.getElementById('d-body').textContent=n.message;
     document.getElementById('d-status-badge').innerHTML=
       n.answered ? '<span class="inq-status-done" style="font-size:13px;">✅ 답변완료</span>'
@@ -267,9 +256,9 @@ async function showDetail(id){
 
 async function toggleAnswered(){
   try{
-    const r=await DB.get('inquiries',`id=eq.${currentId}&select=answered`);
-    const cur=r[0]?.answered||false;
-    await DB.patch('inquiries',`id=eq.${currentId}`,{answered:!cur});
+    const r=Portal.row(await Portal.get('/api/web/inquiries/'+currentId));
+    const cur=r?.answered||false;
+    await Portal.patch('/api/web/inquiries/'+currentId,{answered:!cur});
     // 목록 업데이트
     const idx=inquiries.findIndex(x=>x.id===currentId);
     if(idx>=0) inquiries[idx].answered=!cur;
@@ -280,7 +269,7 @@ async function toggleAnswered(){
 async function doDeleteInq(){
   if(!confirm('이 문의를 삭제하시겠습니까?')) return;
   try{
-    await DB.del('inquiries',`id=eq.${currentId}`);
+    await Portal.del('/api/web/inquiries/'+currentId);
     inquiries=inquiries.filter(x=>x.id!==currentId);
     showList(); renderList();
   } catch(e){ alert('삭제 실패: '+e.message); }
@@ -293,31 +282,29 @@ function showList(){
 }
 
 // 관리자
+// 포털 로그인 상태 확인 → 관리 권한이 있으면 관리 화면 표시
+async function checkPortal(){
+  const me = await Portal.me();
+  if(me.loggedIn && me.canManage){ isAdmin=true; adminUser=me.user||''; showAdminUI(); return true; }
+  isAdmin=false; adminUser='';
+  const bar=document.getElementById('admin-bar');
+  bar.innerHTML = me.loggedIn
+    ? `<span style="font-size:12px;color:var(--muted);">포털 계정(${esc(me.user||'')})에 관리 권한이 없습니다.</span>`
+    : `<button class="btn-al" onclick="openLogin()">🔐 직원 로그인</button>`;
+  return false;
+}
 function openLogin(){
-  document.getElementById('l-id').value=''; document.getElementById('l-pw').value='';
-  document.getElementById('l-err').style.display='none'; openM('m-login');
-  setTimeout(()=>document.getElementById('l-id').focus(),100);
-}
-function doLogin(){
-  if(document.getElementById('l-id').value.trim()===ADMIN_ID && document.getElementById('l-pw').value===ADMIN_PW){
-    isAdmin=true; sessionStorage.setItem('ab_admin','1'); closeM('m-login'); showAdminUI();
-    loadInquiries(); // 관리자는 전체 재로드
-  } else { document.getElementById('l-err').style.display='block'; }
-}
-function doLogout(){
-  isAdmin=false; sessionStorage.removeItem('ab_admin');
-  document.getElementById('admin-bar').innerHTML=`<button class="btn-al" onclick="openLogin()">🔐 관리자 로그인</button>`;
-  document.getElementById('d-admin').style.display='none';
-  loadInquiries();
+  document.getElementById('admin-bar').innerHTML =
+    '<span style="font-size:12px;color:var(--muted);">새 탭에서 포털(portal.airbridge.kr)에 로그인한 뒤 이 화면으로 돌아오면 자동으로 확인합니다.</span>';
+  Portal.openLogin(async ()=>{ if(await checkPortal()) loadInquiries(); });
 }
 function showAdminUI(){
   document.getElementById('admin-bar').innerHTML=`
-    <span style="font-size:12px;color:var(--cyan);font-family:var(--mono);">✅ 관리자 — 전체 문의 열람 가능</span>
-    <button class="btn-lo" onclick="doLogout()">로그아웃</button>`;
+    <span style="font-size:12px;color:var(--cyan);font-family:var(--mono);">✅ 관리자 ${esc(adminUser)} — 전체 문의 열람 가능 (포털 로그인)</span>`;
 }
 function openM(id){ document.getElementById(id).classList.add('open'); }
 function closeM(id){ document.getElementById(id).classList.remove('open'); }
-document.addEventListener('click',e=>{ ['m-login','m-pw'].forEach(id=>{ if(e.target===document.getElementById(id)) closeM(id); }); });
+document.addEventListener('click',e=>{ ['m-pw'].forEach(id=>{ if(e.target===document.getElementById(id)) closeM(id); }); });
 function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function fmtDate(d){ if(!d) return ''; return new Date(d).toLocaleDateString('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit'}); }
 init();

@@ -122,7 +122,7 @@
     <div class="container">
       <div class="db-warn" id="db-warn">⚠️ Supabase가 연결되지 않았습니다. <code>supabase-config.js</code>에서 URL과 KEY를 설정해 주세요.</div>
       <div class="admin-bar" id="admin-bar">
-        <button class="btn-al" onclick="openLogin()">🔐 관리자 로그인</button>
+        <button class="btn-al" onclick="openLogin()">🔐 직원 로그인</button>
       </div>
       <div id="list-view">
         <div id="loading-box" class="loading-box">불러오는 중...</div>
@@ -182,19 +182,6 @@
   </div>
 </div>
 
-<!-- 로그인 모달 -->
-<div class="modal-bg" id="m-login">
-  <div class="modal-box" style="max-width:360px;">
-    <div class="mt">🔐 관리자 로그인</div>
-    <div class="mf"><label class="ml">아이디</label><input class="mi" id="l-id" type="text" placeholder="admin"></div>
-    <div class="mf"><label class="ml">비밀번호</label><input class="mi" id="l-pw" type="password" onkeydown="if(event.key==='Enter')doLogin()"></div>
-    <div class="merr" id="l-err">아이디 또는 비밀번호가 틀렸습니다.</div>
-    <div class="modal-btns">
-      <button class="m-ca" onclick="closeM('m-login')">취소</button>
-      <button class="m-ok" onclick="doLogin()">로그인</button>
-    </div>
-  </div>
-</div>
 
 <!-- 글쓰기 모달 -->
 <div class="modal-bg" id="m-write">
@@ -238,13 +225,13 @@
 <script src="supabase-config.js"></script>
 <script src="common.js"></script>
 <script>
-const ADMIN_ID='admin', ADMIN_PW='a12345';
+let adminUser='';
 let isAdmin=false, notices=[], editId=null, currentId=null;
 
 async function init(){
   if(!DB.ready()){ document.getElementById('db-warn').style.display='block'; await loadFallback(); openFromQuery(); return; }
-  if(sessionStorage.getItem('ab_admin')==='1'){ isAdmin=true; showAdminUI(); }
   await loadNotices();
+  checkPortal();
   openFromQuery();
 }
 // 외부 링크(예: 광고 팝업)에서 ?id=123 형태로 들어오면 해당 공지를 바로 열어줌
@@ -281,7 +268,7 @@ async function showDetail(id){
   const n=notices.find(x=>x.id===id); if(!n) return;
   currentId=id;
   const nv=(n.views||0)+1;
-  if(DB.ready()) DB.patch('notices',`id=eq.${id}`,{views:nv}).catch(()=>{});
+  if(DB.ready()) DB.rpc('increment_notice_views',{p_id:id}).catch(()=>{});
   n.views=nv;
   document.getElementById('d-title').textContent=n.title;
   document.getElementById('d-meta').innerHTML=`<span>📅 ${fmtDate(n.created_at||n.date)}</span><span>👁 ${nv.toLocaleString()} 조회</span>${n.pinned?'<span style="color:var(--cyan);">📌 고정</span>':''}`;
@@ -320,15 +307,21 @@ function showList(){
   document.getElementById('detail-view').style.display='none';
   document.getElementById('list-view').style.display='block';
 }
-function openLogin(){
-  document.getElementById('l-id').value=''; document.getElementById('l-pw').value='';
-  document.getElementById('l-err').style.display='none'; openM('m-login');
-  setTimeout(()=>document.getElementById('l-id').focus(),100);
+// 포털 로그인 상태 확인 → 관리 권한이 있으면 관리 화면 표시
+async function checkPortal(){
+  const me = await Portal.me();
+  if(me.loggedIn && me.canManage){ isAdmin=true; adminUser=me.user||''; showAdminUI(); return true; }
+  isAdmin=false; adminUser='';
+  const bar=document.getElementById('admin-bar');
+  bar.innerHTML = me.loggedIn
+    ? `<span style="font-size:12px;color:var(--muted);">포털 계정(${esc(me.user||'')})에 관리 권한이 없습니다.</span>`
+    : `<button class="btn-al" onclick="openLogin()">🔐 직원 로그인</button>`;
+  return false;
 }
-function doLogin(){
-  if(document.getElementById('l-id').value.trim()===ADMIN_ID && document.getElementById('l-pw').value===ADMIN_PW){
-    isAdmin=true; sessionStorage.setItem('ab_admin','1'); closeM('m-login'); showAdminUI();
-  } else { document.getElementById('l-err').style.display='block'; }
+function openLogin(){
+  document.getElementById('admin-bar').innerHTML =
+    '<span style="font-size:12px;color:var(--muted);">새 탭에서 포털(portal.airbridge.kr)에 로그인한 뒤 이 화면으로 돌아오면 자동으로 확인합니다.</span>';
+  Portal.openLogin(async ()=>{ if(await checkPortal()) if(currentId) showDetail(currentId); });
 }
 
 async function openStats(){
@@ -339,7 +332,7 @@ async function openStats(){
   }
   try{
     // 전체 로그 가져오기 (최신 100건)
-    const logs = await DB.get('calc_logs','order=created_at.desc&limit=100');
+    const logs = await Portal.get('/api/web/calc-logs?limit=100');
     const total = logs.length;
 
     const now   = new Date();
@@ -368,17 +361,11 @@ async function openStats(){
   }
 }
 
-function doLogout(){
-  isAdmin=false; sessionStorage.removeItem('ab_admin');
-  document.getElementById('admin-bar').innerHTML=`<button class="btn-al" onclick="openLogin()">🔐 관리자 로그인</button>`;
-  document.getElementById('d-admin').style.display='none';
-}
 function showAdminUI(){
   document.getElementById('admin-bar').innerHTML=`
-    <span style="font-size:12px;color:var(--cyan);font-family:var(--mono);">✅ 관리자</span>
+    <span style="font-size:12px;color:var(--cyan);font-family:var(--mono);">✅ 관리자 ${esc(adminUser)} (포털 로그인)</span>
     <button class="btn-aw" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);" onclick="openStats()">📊 사용 통계</button>
-    <button class="btn-aw" onclick="openWrite()">✏️ 새 공지 작성</button>
-    <button class="btn-lo" onclick="doLogout()">로그아웃</button>`;
+    <button class="btn-aw" onclick="openWrite()">✏️ 새 공지 작성</button>`;
 }
 function openWrite(){
   editId=null; document.getElementById('m-write-title').textContent='📝 공지사항 작성';
@@ -429,18 +416,7 @@ document.addEventListener('paste', async function(e){
         '<span id="'+loadId+'" style="color:var(--muted);font-size:12px;">업로드 중...</span>');
       try {
         let imgUrl;
-        if(typeof SUPABASE_URL !== 'undefined' && SUPABASE_URL.indexOf('YOUR_PROJECT') === -1){
-          const ext = file.type.split('/')[1] || 'png';
-          const path = 'notices/' + Date.now() + '_' + Math.random().toString(36).slice(2) + '.' + ext;
-          const res = await fetch(
-            SUPABASE_URL + '/storage/v1/object/notice-files/' + path,
-            { method:'POST',
-              headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,
-                       'Content-Type':file.type,'x-upsert':'true'},
-              body: file }
-          );
-          if(res.ok) imgUrl = SUPABASE_URL + '/storage/v1/object/public/notice-files/' + path;
-        }
+        try { imgUrl = (await Portal.upload(file)).url; } catch(upErr) { imgUrl = null; }
         if(!imgUrl){
           imgUrl = await new Promise(function(resolve){
             const r = new FileReader();
@@ -496,15 +472,8 @@ function clearFile(){
 }
 
 async function uploadFile(file){
-  const ext = file.name.split('.').pop();
-  const path = 'notices/' + Date.now() + '_' + Math.random().toString(36).slice(2) + '.' + ext;
-  const res = await fetch(
-    SUPABASE_URL + '/storage/v1/object/notice-files/' + path,
-    { method:'POST', headers:{ 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+SUPABASE_KEY,
-      'Content-Type': file.type, 'x-upsert':'true' }, body: file }
-  );
-  if(!res.ok) throw new Error('파일 업로드 실패');
-  return { url: SUPABASE_URL+'/storage/v1/object/public/notice-files/'+path, name: file.name };
+  const r = await Portal.upload(file);
+  return { url: r.url, name: r.name || file.name };
 }
 
 async function saveNotice(){
@@ -526,8 +495,8 @@ async function saveNotice(){
   }
   if(DB.ready()){
     try{
-      if(editId){ const r=await DB.patch('notices',`id=eq.${editId}`,{title,content,pinned,created_at,attachment_url,attachment_name}); const i=notices.findIndex(x=>x.id===editId); if(i>=0&&r[0]) notices[i]={...notices[i],...r[0]}; }
-      else { const r=await DB.post('notices',{title,content,pinned,views:0,created_at,attachment_url,attachment_name}); if(r[0]) notices.unshift(r[0]); }
+      if(editId){ const r=Portal.row(await Portal.patch('/api/web/notices/'+editId,{title,content,pinned,created_at,attachment_url,attachment_name})); const i=notices.findIndex(x=>x.id===editId); if(i>=0&&r) notices[i]={...notices[i],...r}; }
+      else { const r=Portal.row(await Portal.post('/api/web/notices',{title,content,pinned,created_at,attachment_url,attachment_name})); if(r) notices.unshift(r); }
     } catch(e){ alert('저장 중 오류: '+e.message); return; }
   } else {
     if(editId){ const i=notices.findIndex(x=>x.id===editId); if(i>=0) notices[i]={...notices[i],title,content,pinned}; }
@@ -540,13 +509,13 @@ async function saveNotice(){
 }
 async function doDelete(){
   if(!confirm('이 공지사항을 삭제하시겠습니까?')) return;
-  if(DB.ready()){ try{ await DB.del('notices',`id=eq.${currentId}`); } catch(e){ alert('삭제 실패: '+e.message); return; } }
+  if(DB.ready()){ try{ await Portal.del('/api/web/notices/'+currentId); } catch(e){ alert('삭제 실패: '+e.message); return; } }
   notices=notices.filter(x=>x.id!==currentId);
   showList(); renderList();
 }
 function openM(id){ document.getElementById(id).classList.add('open'); }
 function closeM(id){ document.getElementById(id).classList.remove('open'); }
-document.addEventListener('click',e=>{ ['m-login','m-write'].forEach(id=>{ if(e.target===document.getElementById(id)) closeM(id); }); });
+document.addEventListener('click',e=>{ ['m-write'].forEach(id=>{ if(e.target===document.getElementById(id)) closeM(id); }); });
 
 // PDF.js로 PDF를 캔버스에 렌더링 (브라우저 기본 뷰어 대신 자연스럽게 표시)
 async function renderPdfPages(url){
