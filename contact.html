@@ -314,6 +314,7 @@ textarea.form-input { resize:vertical; min-height:120px; }
                 <input type="password" class="form-input" id="cf-pw" name="board_pw" placeholder="비밀번호 설정 (예: 1234)" maxlength="8" required>
               </div>
               <button type="submit" class="form-submit" id="submit-btn">문의 보내기 →</button>
+              <div id="form-error" style="display:none;margin-top:12px;padding:12px 14px;border:1px solid var(--red);border-radius:8px;color:var(--red);font-size:13px;line-height:1.6;"></div>
               <div class="form-note">입력하신 정보는 문의 답변 목적으로만 사용됩니다.</div>
             </form>
           </div>
@@ -400,23 +401,15 @@ textarea.form-input { resize:vertical; min-height:120px; }
 <script src="common.js"></script>
 <script>
 /*
- * ══════════════════════════════════════════════════════
- * 📧 Formspree 설정 방법 (최초 1회, 2분 소요)
- *
- * 1. https://formspree.io 무료 가입
- * 2. New Form 생성 → 수신 이메일: cs@airos.co.kr 입력
- * 3. 생성된 Form ID 복사 (예: xabc1234)
- * 4. 아래 FORMSPREE_ID 값 교체
- * ──────────────────────────────────────────────────────
- * 무료 플랜: 월 50건 / 스팸 필터 / 파일첨부 없음
- * ══════════════════════════════════════════════════════
+ * 문의 접수: Supabase 문의 게시판에 저장만 합니다.
+ * 담당자 메일 알림은 포털 서버(inquiry_notify.py)가 새 문의를 확인해 cs@airos.co.kr 로 보냅니다.
+ * (2026-12-02 외부 메일 발송 서비스 제거 — 되돌리려면 이 변경 커밋을 revert)
  */
-const FORMSPREE_ID = 'xjgpqwnl';  // ← 여기만 교체 (예: 'xabc1234')
-const FORMSPREE_READY = FORMSPREE_ID !== 'YOUR_FORM_ID';
-
 async function submitForm(e) {
   e.preventDefault();
   const btn = document.getElementById('submit-btn');
+  const errBox = document.getElementById('form-error');
+  errBox.style.display = 'none';
   btn.textContent = '전송 중...';
   btn.disabled = true;
 
@@ -427,37 +420,20 @@ async function submitForm(e) {
   const message = document.getElementById('cf-msg').value.trim();
   const pw      = document.getElementById('cf-pw').value || '0000';
 
-  // ① Supabase 문의 게시판 저장
-  if (typeof DB !== 'undefined' && DB.ready()) {
-    try {
-      await DB.post('inquiries', { name, tel, email, type, message, password: pw, answered: false });
-    } catch(err) { console.warn('게시판 저장 실패:', err); }
+  try {
+    if (typeof DB === 'undefined' || !DB.ready()) throw new Error('db_not_ready');
+    await DB.post('inquiries', { name, tel, email, type, message, password: pw, answered: false });
+  } catch (err) {
+    console.warn('문의 저장 실패:', err);
+    const tooLong = String(err && err.message).indexOf('too_long') >= 0;
+    errBox.innerHTML = tooLong
+      ? '입력 내용이 너무 깁니다. 문의 내용을 5,000자 이내로 줄여 다시 보내 주세요.'
+      : '문의 접수 중 오류가 발생했습니다. 잠시 후 다시 시도하시거나<br><strong>032-502-1880</strong> 또는 <strong>cs@airos.co.kr</strong>로 연락 주세요.';
+    errBox.style.display = 'block';
+    btn.textContent = '문의 보내기 →';
+    btn.disabled = false;
+    return;
   }
-
-  // ② 이메일 발송 (Formspree)
-  if (FORMSPREE_READY) {
-    try {
-      const res = await fetch(`https://formspree.io/f/${FORMSPREE_ID}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({
-          _subject:  `[에어브리지 문의] ${type} — ${name}`,
-          email:     email || '',     /* Formspree가 이 필드를 reply-to로 자동 설정 */
-          _replyto:  email || tel,
-          회사명성함: name,
-          연락처:    tel,
-          이메일:    email || '미입력',
-          문의유형:  type,
-          문의내용:  message
-        })
-      });
-      if (!res.ok) throw new Error('Formspree 오류');
-    } catch(err) {
-      console.warn('이메일 발송 실패:', err);
-      // 발송 실패해도 게시판 저장은 됐으므로 성공 표시
-    }
-  }
-  // Formspree 미설정이면 게시판만 저장 (메일 없음)
 
   btn.textContent = '문의 보내기 →';
   btn.disabled = false;
