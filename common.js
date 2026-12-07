@@ -59,7 +59,7 @@
           <div style="font-size:11px;color:var(--muted);font-family:var(--mono);">AIRBRIDGE Co., Ltd.</div>
         </div>
       </div>
-      <p>DHL·FedEx·UPS 공식 대리점<br>
+      <p>DHL·FedEx·UPS 대리점<br>
       항공특급·항공화물·해상화물 전문<br>
       인천광역시 부평구 수변로 19번길 5<br>
       새한빌딩 1층 101·102호 (우 21415)</p>
@@ -88,7 +88,7 @@
   </div>
   <div class="footer-bottom">
     <span>© 2026 에어브리지 국제특송 (AIRBRIDGE Co., Ltd.) All rights reserved.</span>
-    <span>DHL·FedEx·UPS 공식 대리점 · airbridge.kr</span>
+    <span>DHL·FedEx·UPS 대리점 · airbridge.kr</span>
   </div>
 </footer>`;
 

@@ -1,0 +1,10 @@
+# 에어브리지 국제특송 — 검색엔진·AI 검색 크롤러 허용
+User-agent: *
+Allow: /
+
+# ChatGPT 검색(OAI-SearchBot), ChatGPT 학습(GPTBot), Google AI(Google-Extended),
+# Claude, Perplexity 등 모든 크롤러를 허용합니다. 막고 싶은 크롤러가 있으면 아래처럼 추가하세요.
+# User-agent: GPTBot
+# Disallow: /
+
+Sitemap: https://www.airbridge.kr/sitemap.xml
