@@ -22,6 +22,7 @@
     <li><a href="/">홈</a></li>
     <li><a href="/about.html">회사소개</a></li>
     <li><a href="/services.html">서비스</a></li>
+    <li><a href="/guide.html">물류정보</a></li>
     <li><a href="/notices.html">공지사항</a></li>
     <li><a href="/inquiries.html">문의게시판</a></li>
     <li><a href="/calculator.html">운임계산기</a></li>
@@ -39,6 +40,7 @@
   <a href="/">홈</a>
   <a href="/about.html">회사소개</a>
   <a href="/services.html">서비스</a>
+  <a href="/guide.html">물류정보</a>
   <a href="/notices.html">공지사항</a>
   <a href="/inquiries.html">문의게시판</a>
   <a href="/calculator.html">운임계산기</a>
@@ -70,6 +72,7 @@
         <li><a href="/">홈</a></li>
         <li><a href="/about.html">회사소개</a></li>
         <li><a href="/services.html">서비스 안내</a></li>
+        <li><a href="/guide.html">물류정보</a></li>
         <li><a href="/notices.html">공지사항</a></li>
         <li><a href="/inquiries.html">문의게시판</a></li>
         <li><a href="/calculator.html">운임 계산기</a></li>
